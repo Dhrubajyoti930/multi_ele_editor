@@ -1,0 +1,132 @@
+<html>
+<head><title>Fixed Script Runner</title></head>
+<body bgcolor="#eeeeee" style="font-family: sans-serif;">
+
+<table border="1" width="100%" height="100%" cellpadding="10">
+    <tr>
+        <td width="320" valign="top" bgcolor="#dddddd">
+            <h3>Global Editor</h3>
+            <input type="text" id="active-name" style="width:100%" oninput="syncData()">
+            <textarea id="active-code" rows="15" style="width:100%; margin-top:5px; font-family:monospace;" oninput="syncData()" spellcheck="false"></textarea>
+            <br><br>
+            <button onclick="launchWindow()" style="width:100%; height:40px; background:#4caf50; color:white; font-weight:bold; cursor:pointer; border:none;">▶ Run Window</button>
+            <hr>
+            <button onclick="addNewScript()">+ Create New</button>
+            <div id="sidebar-list" style="margin-top:10px;"></div>
+        </td>
+        <td valign="top" id="workspace" bgcolor="#ffffff" style="position: relative;">
+            <small style="color: #666;">Smooth WASD (Hold multiple). Double-click content to close.</small>
+        </td>
+    </tr>
+</table>
+
+<script>
+    // --- CORE DATA ---
+    let scripts = JSON.parse(localStorage.getItem('my_scripts')) || [{ id: 1, name: "Cube", code: "" }];
+    let activeId = scripts[0] ? scripts[0].id : null;
+    const keysPressed = {}; // Global key tracker
+
+    // --- INPUT TRACKING ---
+    window.addEventListener('keydown', (e) => { 
+        if (document.activeElement.tagName !== 'TEXTAREA' && document.activeElement.tagName !== 'INPUT') {
+            keysPressed[e.key.toLowerCase()] = true; 
+        }
+    });
+    window.addEventListener('keyup', (e) => { keysPressed[e.key.toLowerCase()] = false; });
+
+    // --- SIDEBAR LOGIC ---
+    function save() { localStorage.setItem('my_scripts', JSON.stringify(scripts)); renderList(); }
+
+    function addNewScript() {
+        const id = Date.now();
+        scripts.push({ id: id, name: "New Script", code: "" });
+        activeId = id;
+        loadIntoEditor();
+        save();
+    }
+
+    function renderList() {
+        const list = document.getElementById('sidebar-list');
+        list.innerHTML = '';
+        scripts.forEach((s) => {
+            const item = document.createElement('div');
+            item.style.padding = "8px";
+            item.style.marginBottom = "4px";
+            item.style.background = (s.id === activeId) ? "#fff" : "#ccc";
+            item.style.border = "1px solid #999";
+            item.style.display = "flex";
+            item.style.justifyContent = "space-between";
+            
+            item.innerHTML = `
+                <span style="cursor:pointer; flex-grow:1;" onclick="selectScript(${s.id})">${s.name}</span>
+                <button style="color:red; cursor:pointer;" onclick="deleteScript(${s.id})">Delete</button>
+            `;
+            list.appendChild(item);
+        });
+    }
+
+    function selectScript(id) { activeId = id; loadIntoEditor(); renderList(); }
+
+    function loadIntoEditor() {
+        const s = scripts.find(x => x.id === activeId);
+        if (s) {
+            document.getElementById('active-name').value = s.name;
+            document.getElementById('active-code').value = s.code;
+        }
+    }
+
+    function syncData() {
+        const s = scripts.find(x => x.id === activeId);
+        if (s) {
+            s.name = document.getElementById('active-name').value;
+            s.code = document.getElementById('active-code').value;
+            localStorage.setItem('my_scripts', JSON.stringify(scripts));
+        }
+    }
+
+    function deleteScript(id) {
+        scripts = scripts.filter(x => x.id !== id);
+        if (activeId === id) activeId = scripts.length > 0 ? scripts[0].id : null;
+        save();
+        loadIntoEditor();
+    }
+
+    // --- WINDOW LAUNCHER ---
+    function launchWindow() {
+        const s = scripts.find(x => x.id === activeId);
+        if (!s) return;
+
+        const win = document.createElement('div');
+        win.style.position = "absolute"; win.style.left = "400px"; win.style.top = "100px";
+        win.style.zIndex = "1000"; win.style.cursor = "move"; win.style.userSelect = "none";
+
+        const content = document.createElement('div');
+        content.innerHTML = s.code;
+        win.appendChild(content);
+        document.body.appendChild(win);
+
+        // Run internal scripts
+        const scriptsInWin = content.getElementsByTagName('script');
+        for (let i = 0; i < scriptsInWin.length; i++) {
+            const runner = new Function('parentWin', 'keys', scriptsInWin[i].innerText);
+            runner(win, keysPressed); // Pass the global key tracker
+        }
+
+        win.ondblclick = () => win.remove();
+        win.onmousedown = (e) => {
+            if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
+            win.style.zIndex = 1001;
+            let sX = e.clientX - win.getBoundingClientRect().left;
+            let sY = e.clientY - win.getBoundingClientRect().top;
+            const move = (ev) => { win.style.left = (ev.pageX - sX) + 'px'; win.style.top = (ev.pageY - sY) + 'px'; };
+            document.addEventListener('mousemove', move);
+            document.onmouseup = () => { document.removeEventListener('mousemove', move); };
+        };
+        document.getElementById('active-code').blur();
+    }
+
+    renderList();
+    loadIntoEditor();
+</script>
+</body>
+</html>
